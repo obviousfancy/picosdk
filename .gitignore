@@ -19,4 +19,6 @@ dist/
 htmlcov/
 
 *.uf2
-picodev.toml
+picokit.toml
+
+.claude/

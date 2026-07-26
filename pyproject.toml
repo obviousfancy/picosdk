@@ -3,16 +3,16 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "picodev"
-version = "0.1.12"
+name = "picokit"
+version = "0.2.0"
 description = "Raspberry Pi Pico development helper for installing Pico SDK and ARM GCC toolchain."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [
-  { name = "Mrju10", email = "name@email.com" }
+  { name = "obviousfancy", email = "jonathanmejoradolopez@gmail.com" }
 ]
-keywords = ["pico", "raspberry-pi-pico", "pico-sdk", "arm-gcc", "picodev", "rp2040"]
+keywords = ["pico", "raspberry-pi-pico", "pico-sdk", "arm-gcc", "picokit", "rp2040"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
@@ -28,16 +28,20 @@ classifiers = [
 dependencies = [
   "certifi>=2024.7.4",
   "pyocd>=0.44.0,<0.45",
+  "questionary>=2.0",
   "tomli>=2.0.1; python_version<'3.11'",
 ]
 
 [project.urls]
-Homepage = "https://github.com/UNIT-Electronics-Labs/unit_devlab_pico"
-Source = "https://github.com/UNIT-Electronics-Labs/unit_devlab_pico"
-Issues = "https://github.com/UNIT-Electronics-Labs/unit_devlab_pico/issues"
+Homepage = "https://github.com/obviousfancy/picosdk"
+Source = "https://github.com/obviousfancy/picosdk"
+Issues = "https://github.com/obviousfancy/picosdk/issues"
 
 [project.scripts]
-picodev = "picodev.cli:main"
+picokit = "picokit.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["picodev*"]
+include = ["picokit*"]
+
+[tool.setuptools.package-data]
+picokit = ["assets/**/*"]

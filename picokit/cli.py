@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import argparse
 import platform
+import sys
 from pathlib import Path
 
 from . import __version__
-from .errors import PicodevError
+from .errors import PicokitError
+from .peripherals import PERIPHERALS
 from .platforms import current_platform
 from .project import (
     SUPPORTED_BOARDS,
@@ -29,7 +31,7 @@ from .toolchain import (
     gcc_install_path,
     find_cmake,
     pico_sdk_install_path,
-    picodev_home,
+    picokit_home,
     install_toolchains,
     ninja_install_path,
     picotool_install_path,
@@ -39,10 +41,10 @@ from .toolchain import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="picodev",
+        prog="picokit",
         description="Install Pico SDK toolchains and run Raspberry Pi Pico build flows.",
     )
-    parser.add_argument("--version", action="version", version=f"picodev {__version__}")
+    parser.add_argument("--version", action="version", version=f"picokit {__version__}")
 
     commands = parser.add_subparsers(dest="command")
 
@@ -70,10 +72,30 @@ def build_parser() -> argparse.ArgumentParser:
         default="pico",
         help="Target board. Defaults to pico.",
     )
+    new_parser.add_argument(
+        "--peripherals",
+        help=(
+            "Comma-separated peripherals to scaffold (e.g. gpio,i2c,spi). "
+            "Run 'picokit peripherals' to list the available keys."
+        ),
+    )
+    new_parser.add_argument(
+        "--no-interactive",
+        action="store_true",
+        help=(
+            "Skip the interactive wizard (used automatically when --peripherals is "
+            "given, or when not running in a terminal)."
+        ),
+    )
     new_parser.set_defaults(func=_new)
 
+    peripherals_parser = commands.add_parser(
+        "peripherals", help="List peripherals available to 'picokit new'."
+    )
+    peripherals_parser.set_defaults(func=_peripherals)
+
     build = commands.add_parser("build", help="Build the current Pico project.")
-    build.add_argument("-c", "--config", type=Path, help="Path to picodev.toml.")
+    build.add_argument("-c", "--config", type=Path, help="Path to picokit.toml.")
     build.add_argument(
         "--dry-run",
         action="store_true",
@@ -82,11 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     build.set_defaults(func=_build)
 
     clean = commands.add_parser("clean", help="Remove the current project's build directory.")
-    clean.add_argument("-c", "--config", type=Path, help="Path to picodev.toml.")
+    clean.add_argument("-c", "--config", type=Path, help="Path to picokit.toml.")
     clean.set_defaults(func=_clean)
 
     flash = commands.add_parser("flash", help="Flash the built ELF to Pico using pyOCD.")
-    flash.add_argument("-c", "--config", type=Path, help="Path to picodev.toml.")
+    flash.add_argument("-c", "--config", type=Path, help="Path to picokit.toml.")
     flash.add_argument("--artifact", type=Path, help="ELF firmware path.")
     flash.add_argument("--probe", help="pyOCD debug probe unique ID or prefix.")
     flash.add_argument(
@@ -107,17 +129,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command is None:
             parser.error("the following arguments are required: command")
         return args.func(args)
-    except PicodevError as exc:
-        parser.exit(2, f"picodev: error: {exc}\n")
+    except PicokitError as exc:
+        parser.exit(2, f"picokit: error: {exc}\n")
 
 
 def _doctor(args: argparse.Namespace) -> int:
     platform_id = current_platform()
     asset = select_asset(platform_id)
-    print(f"picodev: {__version__}")
+    print(f"picokit: {__version__}")
     print(f"python: {platform.python_version()} ({platform.python_implementation()})")
     print(f"platform: {platform_id.key}")
-    print(f"home: {picodev_home()}")
+    print(f"home: {picokit_home()}")
     print(f"pico-sdk: {PICO_SDK_VERSION} ({PICO_SDK_RELEASE_URL})")
     print(f"arm-gcc: {ARM_GCC_VERSION} ({ARM_GCC_RELEASE_URL})")
     print(f"ninja: {NINJA_VERSION} ({NINJA_RELEASE_URL})")
@@ -142,7 +164,7 @@ def _install(args: argparse.Namespace) -> int:
     if picotool_path:
         print(f"✓ picotool installed at {picotool_path}")
     if find_cmake():
-        print("\nToolchains are ready! Run 'picodev new <project>' to create a project.")
+        print("\nToolchains are ready! Run 'picokit new <project>' to create a project.")
     else:
         print("\nManaged toolchains are installed.")
         print("CMake 3.20 or newer is still required; install it separately and add it to PATH.")
@@ -150,12 +172,75 @@ def _install(args: argparse.Namespace) -> int:
 
 
 def _new(args: argparse.Namespace) -> int:
-    root = create_project(args.name, directory=args.dir, force=args.force, board=args.board)
+    board = args.board
+    peripherals = _parse_peripherals(args.peripherals)
+    usb_cdc = True
+
+    run_wizard = peripherals is None and not args.no_interactive and sys.stdin.isatty()
+    if run_wizard:
+        board, peripherals, usb_cdc = _run_new_wizard(default_board=board)
+    peripherals = peripherals or []
+
+    root = create_project(
+        args.name,
+        directory=args.dir,
+        force=args.force,
+        board=board,
+        peripherals=peripherals,
+        usb_cdc=usb_cdc,
+    )
     print(f"Created Pico project at {root}")
+    if peripherals:
+        print(f"Peripherals: {', '.join(peripherals)}")
+        for key in peripherals:
+            attribution = PERIPHERALS[key].attribution
+            if attribution:
+                print(f"  Note ({key}): {attribution}")
     print(f"\nNext steps:")
     print(f"  cd {root}")
-    print(f"  picodev build")
-    print(f"  picodev flash")
+    print(f"  picokit build")
+    print(f"  picokit flash")
+    return 0
+
+
+def _parse_peripherals(raw: str | None) -> list[str] | None:
+    if not raw:
+        return None
+    return [item.strip().lower() for item in raw.split(",") if item.strip()]
+
+
+def _run_new_wizard(default_board: str) -> tuple[str, list[str], bool]:
+    import questionary
+
+    board = questionary.select(
+        "Target board:", choices=list(SUPPORTED_BOARDS), default=default_board
+    ).ask()
+    if board is None:
+        raise PicokitError("Cancelled.")
+
+    choices = [
+        questionary.Choice(title=peripheral.brief, value=key)
+        for key, peripheral in PERIPHERALS.items()
+    ]
+    selected = questionary.checkbox(
+        "Select peripherals (space to toggle, enter to confirm):", choices=choices
+    ).ask()
+    if selected is None:
+        raise PicokitError("Cancelled.")
+
+    usb_cdc = questionary.confirm(
+        "Enable USB CDC serial output (printf over USB)?", default=True
+    ).ask()
+    if usb_cdc is None:
+        raise PicokitError("Cancelled.")
+
+    return board, selected, usb_cdc
+
+
+def _peripherals(args: argparse.Namespace) -> int:
+    width = max(len(key) for key in PERIPHERALS)
+    for key, peripheral in PERIPHERALS.items():
+        print(f"{key:<{width}}  {peripheral.brief}")
     return 0
 
 

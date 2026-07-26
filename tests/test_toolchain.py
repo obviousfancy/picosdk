@@ -6,14 +6,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from picodev.errors import PicodevError
-from picodev.toolchain import ToolchainAsset, download_asset, find_cmake
+from picokit.errors import PicokitError
+from picokit.toolchain import ToolchainAsset, download_asset, find_cmake
 
 
 class DownloadAssetTests(unittest.TestCase):
-    @patch("picodev.toolchain.urllib.request.urlopen")
-    @patch("picodev.toolchain.ssl.create_default_context")
-    @patch("picodev.toolchain.certifi.where")
+    @patch("picokit.toolchain.urllib.request.urlopen")
+    @patch("picokit.toolchain.ssl.create_default_context")
+    @patch("picokit.toolchain.certifi.where")
     def test_download_uses_certifi_ssl_context(
         self,
         certifi_where: MagicMock,
@@ -42,10 +42,10 @@ class DownloadAssetTests(unittest.TestCase):
         ssl_context.load_verify_locations.assert_called_once_with(cafile="ca-bundle.pem")
         request = urlopen.call_args.args[0]
         self.assertEqual(request.full_url, asset.url)
-        self.assertEqual(request.get_header("User-agent"), "picodev toolchain installer")
+        self.assertEqual(request.get_header("User-agent"), "picokit toolchain installer")
         self.assertIs(urlopen.call_args.kwargs["context"], ssl_context)
 
-    @patch("picodev.toolchain.urllib.request.urlopen")
+    @patch("picokit.toolchain.urllib.request.urlopen")
     def test_failed_download_removes_partial_file(self, urlopen: MagicMock) -> None:
         response = urlopen.return_value.__enter__.return_value
         response.headers = {}
@@ -59,7 +59,7 @@ class DownloadAssetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             destination = Path(temp_dir) / asset.name
 
-            with self.assertRaisesRegex(PicodevError, "TLS failure"):
+            with self.assertRaisesRegex(PicokitError, "TLS failure"):
                 download_asset(asset, destination)
 
             self.assertFalse(destination.exists())
@@ -67,8 +67,8 @@ class DownloadAssetTests(unittest.TestCase):
 
 
 class FindCMakeTests(unittest.TestCase):
-    @patch("picodev.toolchain.sys.platform", "win32")
-    @patch("picodev.toolchain.shutil.which", return_value=None)
+    @patch("picokit.toolchain.sys.platform", "win32")
+    @patch("picokit.toolchain.shutil.which", return_value=None)
     def test_finds_standard_windows_install_outside_current_path(self, _which) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             executable = Path(temp_dir) / "CMake" / "bin" / "cmake.exe"
@@ -90,7 +90,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     
     def test_gcc_install_path_respects_pico_toolchain_path_env(self) -> None:
         """Test that PICO_TOOLCHAIN_PATH environment variable is respected."""
-        from picodev.toolchain import gcc_install_path
+        from picokit.toolchain import gcc_install_path
         
         custom_path = "/custom/path/to/toolchain"
         with patch.dict(os.environ, {"PICO_TOOLCHAIN_PATH": custom_path}):
@@ -99,7 +99,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     
     def test_gcc_install_path_expands_user_home(self) -> None:
         """Test that ~ is expanded in PICO_TOOLCHAIN_PATH."""
-        from picodev.toolchain import gcc_install_path
+        from picokit.toolchain import gcc_install_path
         
         custom_path = "~/custom/toolchain"
         with patch.dict(os.environ, {"PICO_TOOLCHAIN_PATH": custom_path}):
@@ -109,7 +109,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     
     def test_pico_sdk_install_path_respects_pico_sdk_path_env(self) -> None:
         """Test that PICO_SDK_PATH environment variable is respected."""
-        from picodev.toolchain import pico_sdk_install_path
+        from picokit.toolchain import pico_sdk_install_path
         
         custom_path = "/custom/path/to/pico-sdk"
         with patch.dict(os.environ, {"PICO_SDK_PATH": custom_path}):
@@ -118,7 +118,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     
     def test_pico_sdk_install_path_expands_user_home(self) -> None:
         """Test that ~ is expanded in PICO_SDK_PATH."""
-        from picodev.toolchain import pico_sdk_install_path
+        from picokit.toolchain import pico_sdk_install_path
         
         custom_path = "~/custom/pico-sdk"
         with patch.dict(os.environ, {"PICO_SDK_PATH": custom_path}):
@@ -128,7 +128,7 @@ class EnvironmentVariableTests(unittest.TestCase):
     
     def test_env_with_toolchain_uses_custom_paths(self) -> None:
         """Test that env_with_toolchain properly uses custom toolchain paths."""
-        from picodev.toolchain import env_with_toolchain
+        from picokit.toolchain import env_with_toolchain
         
         custom_gcc = "/custom/gcc/path"
         custom_sdk = "/custom/sdk/path"

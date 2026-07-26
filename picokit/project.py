@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .errors import PicodevError
+from .errors import PicokitError
+from .peripherals import PERIPHERALS
 from .toolchain import (
     env_with_toolchain,
     find_cmake,
@@ -25,7 +26,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore
 
 
-DEFAULT_CONFIG = "picodev.toml"
+DEFAULT_CONFIG = "picokit.toml"
 SUPPORTED_BOARDS = ("pico", "pico_w", "pico2", "pulsar_rp", "dualmcu_rp")
 
 
@@ -51,10 +52,10 @@ class BuildConfig:
 
 
 def load_config(path: Path | None = None) -> BuildConfig:
-    """Load project configuration from picodev.toml."""
+    """Load project configuration from picokit.toml."""
     config_path = path or Path(DEFAULT_CONFIG)
     if not config_path.exists():
-        raise PicodevError(f"Project config not found: {config_path}")
+        raise PicokitError(f"Project config not found: {config_path}")
 
     with config_path.open("rb") as handle:
         data = tomllib.load(handle)
@@ -76,7 +77,7 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
     """Get a section from config data, return empty dict if not found."""
     section = data.get(name, {})
     if not isinstance(section, dict):
-        raise PicodevError(f"[{name}] must be a table in picodev.toml")
+        raise PicokitError(f"[{name}] must be a table in picokit.toml")
     return section
 
 
@@ -85,24 +86,53 @@ def create_project(
     directory: Path | None = None,
     force: bool = False,
     board: str = "pico",
+    peripherals: list[str] | None = None,
+    usb_cdc: bool = True,
 ) -> Path:
     """Create a new Pico project."""
     if board not in SUPPORTED_BOARDS:
         supported = ", ".join(SUPPORTED_BOARDS)
-        raise PicodevError(f"Unsupported board: {board}. Supported boards: {supported}.")
+        raise PicokitError(f"Unsupported board: {board}. Supported boards: {supported}.")
+
+    peripherals = peripherals or []
+    unknown = [p for p in peripherals if p not in PERIPHERALS]
+    if unknown:
+        supported = ", ".join(sorted(PERIPHERALS))
+        raise PicokitError(
+            f"Unknown peripheral(s): {', '.join(unknown)}. Supported: {supported}."
+        )
 
     root = directory or Path(name)
     if root.exists() and any(root.iterdir()) and not force:
-        raise PicodevError(f"Directory is not empty: {root}")
+        raise PicokitError(f"Directory is not empty: {root}")
 
     root.mkdir(parents=True, exist_ok=True)
-    _write(root / "picodev.toml", _template_config(name, board), force)
-    _write(root / "CMakeLists.txt", _template_cmakelists(name, board), force)
+    _write(root / "picokit.toml", _template_config(name, board, peripherals), force)
+    _write(
+        root / "CMakeLists.txt",
+        _template_cmakelists(name, board, peripherals, usb_cdc=usb_cdc),
+        force,
+    )
     _write(root / "pico_sdk_import.cmake", _template_pico_sdk_import(), force)
-    _write(root / "main.c", _template_main_c(board), force)
+    _write(root / "main.c", _template_main_c(board, peripherals), force)
     _write(root / ".gitignore", "build/\n.vscode/\n", force)
-    
+    _copy_bundled_files(root, peripherals, force)
+
     return root
+
+
+def _copy_bundled_files(root: Path, peripherals: list[str], force: bool) -> None:
+    """Copy driver files bundled with a peripheral (e.g. OLED) into the project."""
+    for key in peripherals:
+        peripheral = PERIPHERALS[key]
+        bundle_dir = peripheral.bundle_dir
+        if bundle_dir is None:
+            continue
+        for filename in (*peripheral.extra_sources, *peripheral.extra_headers):
+            destination = root / filename
+            if destination.exists() and not force:
+                continue
+            shutil.copy2(bundle_dir / filename, destination)
 
 
 def _write(path: Path, content: str, force: bool) -> None:
@@ -126,10 +156,10 @@ def build_project(config_path: Path | None = None, dry_run: bool = False) -> Pat
     if missing:
         guidance = []
         if any(tool != "cmake" for tool in missing):
-            guidance.append("Run 'picodev install' to install managed toolchains.")
+            guidance.append("Run 'picokit install' to install managed toolchains.")
         if "cmake" in missing:
             guidance.append("Install CMake 3.20 or newer separately and add it to PATH.")
-        raise PicodevError(
+        raise PicokitError(
             f"Missing required tools: {', '.join(missing)}. {' '.join(guidance)}"
         )
     
@@ -178,7 +208,7 @@ def build_project(config_path: Path | None = None, dry_run: bool = False) -> Pat
     
     artifact = project_dir / config.artifact
     if not dry_run and not artifact.exists():
-        raise PicodevError(f"Build completed but artifact not found: {artifact}")
+        raise PicokitError(f"Build completed but artifact not found: {artifact}")
     
     return artifact
 
@@ -193,17 +223,17 @@ def clean_project(config_path: Path | None = None) -> tuple[Path, bool]:
     try:
         build_dir.relative_to(project_dir)
     except ValueError as exc:
-        raise PicodevError(
+        raise PicokitError(
             f"Refusing to clean a build directory outside the project: {build_dir}"
         ) from exc
 
     if build_dir == project_dir:
-        raise PicodevError("Refusing to clean the project root directory.")
+        raise PicokitError("Refusing to clean the project root directory.")
 
     if not build_dir.exists():
         return build_dir, False
     if not build_dir.is_dir():
-        raise PicodevError(f"Build path is not a directory: {build_dir}")
+        raise PicokitError(f"Build path is not a directory: {build_dir}")
 
     shutil.rmtree(build_dir)
     return build_dir, True
@@ -238,7 +268,7 @@ def flash_project(
     firmware = firmware.resolve()
 
     if not dry_run and not firmware.exists():
-        raise PicodevError(f"ELF firmware not found: {firmware}. Run 'picodev build' first.")
+        raise PicokitError(f"ELF firmware not found: {firmware}. Run 'picokit build' first.")
 
     target = "rp2350" if config.board in {"pico2", "pulsar_rp"} else "rp2040"
     command = [sys.executable, "-m", "pyocd", "flash", "--target", target]
@@ -312,7 +342,7 @@ def doctor(strict: bool = False) -> int:
         print(f"  ✗ {tool}")
     
     if any(tool != "cmake" for tool in missing):
-        print("\nRun 'picodev install' to install managed toolchains.")
+        print("\nRun 'picokit install' to install managed toolchains.")
     if "cmake" in missing:
         print("Install CMake 3.20 or newer separately and add it to PATH.")
     
@@ -324,29 +354,56 @@ def _run_command(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | 
     try:
         subprocess.check_call(cmd, cwd=cwd, env=env)
     except subprocess.CalledProcessError as exc:
-        raise PicodevError(
+        raise PicokitError(
             f"Command failed with exit code {exc.returncode}: {' '.join(cmd)}"
         ) from exc
     except OSError as exc:
-        raise PicodevError(f"Failed to run command: {exc}") from exc
+        raise PicokitError(f"Failed to run command: {exc}") from exc
 
 
-def _template_config(name: str, board: str) -> str:
-    """Generate picodev.toml template."""
+def _extra_sources_for(peripherals: list[str] | None) -> list[str]:
+    """Bundled driver source files (e.g. ssd1306.c) required by selected peripherals."""
+    sources: list[str] = []
+    for key in peripherals or []:
+        for filename in PERIPHERALS[key].extra_sources:
+            if filename not in sources:
+                sources.append(filename)
+    return sources
+
+
+def _template_config(name: str, board: str, peripherals: list[str] | None = None) -> str:
+    """Generate picokit.toml template."""
+    sources = ["main.c", *_extra_sources_for(peripherals)]
+    sources_list = ", ".join(f'"{source}"' for source in sources)
     return f"""[pico]
 board = "{board}"
 
 [build]
 name = "{name}"
 build_dir = "build"
-sources = ["main.c"]
+sources = [{sources_list}]
 """
 
 
-def _template_cmakelists(name: str, board: str) -> str:
+def _template_cmakelists(
+    name: str, board: str, peripherals: list[str] | None = None, usb_cdc: bool = True
+) -> str:
     """Generate CMakeLists.txt template."""
     board_lib = "\n    pico_cyw43_arch_none" if board == "pico_w" else ""
     cmake_board = _get_board_definition(board)
+
+    default_libs = {"pico_stdlib", "hardware_gpio"}
+    extra_libs = []
+    for key in peripherals or []:
+        lib = PERIPHERALS[key].lib
+        if lib not in default_libs and lib not in extra_libs:
+            extra_libs.append(lib)
+    extra_libs_block = "".join(f"\n    {lib}" for lib in extra_libs)
+
+    sources = ["main.c", *_extra_sources_for(peripherals)]
+    sources_list = " ".join(f'"{source}"' for source in sources)
+    usb_flag = 1 if usb_cdc else 0
+    uart_flag = 0 if usb_cdc else 1
 
     return f"""cmake_minimum_required(VERSION 3.20)
 
@@ -354,15 +411,15 @@ include(pico_sdk_import.cmake)
 
 # ─────────────────────────────────────────────
 # PROJECT CONFIGURATION
-# Automatically generated by picodev
+# Automatically generated by picokit
 # ─────────────────────────────────────────────
 set(PROJECT_NAME    "{name}")
-set(PROJECT_SOURCES "main.c")
+set(PROJECT_SOURCES {sources_list})
 set(PICO_BOARD      "{cmake_board}")
 
 set(PROJECT_LIBS
     pico_stdlib
-    hardware_gpio{board_lib}
+    hardware_gpio{board_lib}{extra_libs_block}
 )
 # ─────────────────────────────────────────────
 # DO NOT MODIFY BELOW THIS LINE
@@ -378,60 +435,64 @@ target_link_libraries(${{PROJECT_NAME}} ${{PROJECT_LIBS}})
 
 pico_add_extra_outputs(${{PROJECT_NAME}})
 
-pico_enable_stdio_usb(${{PROJECT_NAME}} 1)
-pico_enable_stdio_uart(${{PROJECT_NAME}} 0)
+pico_enable_stdio_usb(${{PROJECT_NAME}} {usb_flag})
+pico_enable_stdio_uart(${{PROJECT_NAME}} {uart_flag})
 """
 
 
 def _template_pico_sdk_import() -> str:
     """Generate a local Pico SDK import shim for the managed SDK."""
     return """if(NOT DEFINED ENV{PICO_SDK_PATH})
-    message(FATAL_ERROR "PICO_SDK_PATH is not set. Run the build with 'picodev build'.")
+    message(FATAL_ERROR "PICO_SDK_PATH is not set. Run the build with 'picokit build'.")
 endif()
 
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 """
 
 
-def _template_main_c(board: str) -> str:
+def _template_main_c(board: str, peripherals: list[str] | None = None) -> str:
     """Generate main.c template."""
-    if board == "pico_w":
-        return """#include <stdio.h>
-#include "pico/stdlib.h"
-#include "pico/cyw43_arch.h"
+    selected = [PERIPHERALS[key] for key in (peripherals or []) if key in PERIPHERALS]
+    includes_block = "".join(f"\n{p.include}" for p in selected)
+    init_block = "".join(f"\n{p.init}" for p in selected)
 
-int main() {
-    stdio_init_all();
-    
-    if (cyw43_arch_init()) {
+    if board == "pico_w":
+        return f"""#include <stdio.h>
+#include "pico/stdlib.h"
+#include "pico/cyw43_arch.h"{includes_block}
+
+int main() {{
+    stdio_init_all();{init_block}
+
+    if (cyw43_arch_init()) {{
         printf("Wi-Fi init failed\\n");
         return -1;
-    }
+    }}
 
-    while (true) {
+    while (true) {{
         cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
         sleep_ms(500);
         cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 0);
         sleep_ms(500);
-    }
-}
+    }}
+}}
 """
     else:
-        return """#include <stdio.h>
-#include "pico/stdlib.h"
+        return f"""#include <stdio.h>
+#include "pico/stdlib.h"{includes_block}
 
-int main() {
-    stdio_init_all();
-    
+int main() {{
+    stdio_init_all();{init_block}
+
     const uint LED_PIN = 25;
     gpio_init(LED_PIN);
     gpio_set_dir(LED_PIN, GPIO_OUT);
 
-    while (true) {
+    while (true) {{
         gpio_put(LED_PIN, 1);
         sleep_ms(500);
         gpio_put(LED_PIN, 0);
         sleep_ms(500);
-    }
-}
+    }}
+}}
 """

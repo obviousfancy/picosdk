@@ -7,8 +7,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from picodev.errors import PicodevError
-from picodev.project import (
+from picokit.errors import PicokitError
+from picokit.project import (
     build_project,
     clean_project,
     create_project,
@@ -39,7 +39,7 @@ class CreateProjectTests(unittest.TestCase):
             self.assertIn("pico_enable_stdio_usb(${PROJECT_NAME} 1)", cmake)
             self.assertIn("pico_enable_stdio_uart(${PROJECT_NAME} 0)", cmake)
 
-            config = load_config(root / "picodev.toml")
+            config = load_config(root / "picokit.toml")
             self.assertEqual(config.sources, ["main.c"])
 
     def test_writes_all_templates_as_utf8(self) -> None:
@@ -71,6 +71,37 @@ class CreateProjectTests(unittest.TestCase):
             cmake = (root / "CMakeLists.txt").read_text()
             self.assertIn('set(PICO_BOARD      "pico2")', cmake)
 
+    def test_peripherals_add_libs_includes_and_init_code(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "sensor-hub"
+
+            create_project("sensor-hub", directory=root, peripherals=["i2c", "adc"])
+
+            cmake = (root / "CMakeLists.txt").read_text()
+            self.assertIn("hardware_i2c", cmake)
+            self.assertIn("hardware_adc", cmake)
+
+            main_c = (root / "main.c").read_text()
+            self.assertIn('#include "hardware/i2c.h"', main_c)
+            self.assertIn('#include "hardware/adc.h"', main_c)
+            self.assertIn("i2c_init(i2c0, 100 * 1000)", main_c)
+
+    def test_gpio_peripheral_does_not_duplicate_default_lib(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "blink"
+
+            create_project("blink", directory=root, peripherals=["gpio"])
+
+            cmake = (root / "CMakeLists.txt").read_text()
+            self.assertEqual(cmake.count("hardware_gpio"), 1)
+
+    def test_unknown_peripheral_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "blink"
+
+            with self.assertRaisesRegex(PicokitError, "Unknown peripheral"):
+                create_project("blink", directory=root, peripherals=["not-a-peripheral"])
+
     def test_unit_boards_map_to_their_rp_sdk_boards(self) -> None:
         cases = (
             ("pulsar_rp", "pico2", "rp2350"),
@@ -82,7 +113,7 @@ class CreateProjectTests(unittest.TestCase):
                 root = Path(temp_dir) / board
                 create_project(board, directory=root, board=board)
 
-                config_path = root / "picodev.toml"
+                config_path = root / "picokit.toml"
                 config = load_config(config_path)
                 cmake = (root / "CMakeLists.txt").read_text()
 
@@ -104,7 +135,7 @@ class CleanProjectTests(unittest.TestCase):
             build_dir.mkdir()
             (build_dir / "blink.uf2").write_text("firmware")
 
-            cleaned_path, removed = clean_project(root / "picodev.toml")
+            cleaned_path, removed = clean_project(root / "picokit.toml")
 
             self.assertEqual(cleaned_path, build_dir)
             self.assertTrue(removed)
@@ -115,7 +146,7 @@ class CleanProjectTests(unittest.TestCase):
             root = Path(temp_dir) / "blink"
             create_project("blink", directory=root)
 
-            cleaned_path, removed = clean_project(root / "picodev.toml")
+            cleaned_path, removed = clean_project(root / "picokit.toml")
 
             self.assertEqual(cleaned_path, root / "build")
             self.assertFalse(removed)
@@ -124,30 +155,30 @@ class CleanProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "blink"
             create_project("blink", directory=root)
-            config_path = root / "picodev.toml"
+            config_path = root / "picokit.toml"
             config_path.write_text(
                 '[pico]\nboard = "pico"\n\n[build]\n'
                 'name = "blink"\nbuild_dir = "."\nsources = ["main.c"]\n'
             )
 
-            with self.assertRaisesRegex(PicodevError, "project root"):
+            with self.assertRaisesRegex(PicokitError, "project root"):
                 clean_project(config_path)
 
 
 class MissingToolGuidanceTests(unittest.TestCase):
-    @patch("picodev.project.missing_toolchain_components", return_value=["cmake"])
+    @patch("picokit.project.missing_toolchain_components", return_value=["cmake"])
     def test_build_explains_that_cmake_is_installed_separately(self, _missing) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            config_path = Path(temp_dir) / "picodev.toml"
+            config_path = Path(temp_dir) / "picokit.toml"
             config_path.write_text(
                 '[pico]\nboard = "pico"\n\n[build]\nname = "blink"\n',
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(PicodevError, "Install CMake 3.20 or newer separately"):
+            with self.assertRaisesRegex(PicokitError, "Install CMake 3.20 or newer separately"):
                 build_project(config_path)
 
-    @patch("picodev.project.missing_toolchain_components", return_value=["cmake"])
+    @patch("picokit.project.missing_toolchain_components", return_value=["cmake"])
     def test_doctor_does_not_claim_install_command_installs_cmake(self, _missing) -> None:
         output = StringIO()
 
@@ -155,13 +186,13 @@ class MissingToolGuidanceTests(unittest.TestCase):
             doctor()
 
         self.assertIn("Install CMake 3.20 or newer separately", output.getvalue())
-        self.assertNotIn("picodev install", output.getvalue())
+        self.assertNotIn("picokit install", output.getvalue())
 
 
 class BuildProjectTests(unittest.TestCase):
     def test_passes_managed_arm_gcc_path_to_pico_sdk(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            config_path = Path(temp_dir) / "picodev.toml"
+            config_path = Path(temp_dir) / "picokit.toml"
             config_path.write_text(
                 '[pico]\nboard = "pico"\n\n[build]\nname = "blink"\n',
                 encoding="utf-8",
@@ -169,11 +200,11 @@ class BuildProjectTests(unittest.TestCase):
             output = StringIO()
 
             with (
-                patch("picodev.project.missing_toolchain_components", return_value=[]),
-                patch("picodev.project.pico_sdk_install_path", return_value=Path("C:/sdk")),
-                patch("picodev.project.gcc_install_path", return_value=Path("C:/gcc")),
-                patch("picodev.project.find_cmake", return_value="cmake"),
-                patch("picodev.project.env_with_toolchain", return_value={}),
+                patch("picokit.project.missing_toolchain_components", return_value=[]),
+                patch("picokit.project.pico_sdk_install_path", return_value=Path("C:/sdk")),
+                patch("picokit.project.gcc_install_path", return_value=Path("C:/gcc")),
+                patch("picokit.project.find_cmake", return_value="cmake"),
+                patch("picokit.project.env_with_toolchain", return_value={}),
                 redirect_stdout(output),
             ):
                 build_project(config_path, dry_run=True)

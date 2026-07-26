@@ -1,9 +1,31 @@
 # Changelog
 
-All notable changes to picodev will be documented in this file.
+All notable changes to picokit will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-07-26
+
+### Added
+- `picokit new --peripherals gpio,i2c,spi,...` scaffolds a project with the
+  matching CMake libraries, `#include`s, and commented init stubs for GPIO,
+  PWM, I2C, SPI, UART, ADC, TIMER, IRQ, MultiCore, and PIO. Ported from the
+  interactive `pico-new.py` wizard used before the fork.
+- `picokit new --interactive` / `-i` launches an optional questionary-based
+  wizard to pick the board and peripherals (`pip install picokit[wizard]`).
+- `picokit peripherals` lists the available peripheral keys and descriptions.
+
+## [0.1.0] - 2026-07-26
+
+### Changed
+- Forked from `picodev` (PyPI) and renamed the package/CLI to `picokit` for
+  independent publishing. All `picodev`/`PICODEV_HOME`/`picodev.toml` references
+  were renamed to `picokit`/`PICOKIT_HOME`/`picokit.toml`.
+- Reset version to `0.1.0` for the new PyPI project.
+
+Entries below this point are the history inherited from `picodev`, kept for
+attribution and context.
 
 ## [0.1.12] - 2026-07-13
 

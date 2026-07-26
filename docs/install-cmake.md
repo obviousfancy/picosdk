@@ -1,17 +1,17 @@
 # Installing CMake
 
-`picodev` requires CMake 3.20 or newer to configure and build Raspberry Pi Pico
+`picokit` requires CMake 3.20 or newer to configure and build Raspberry Pi Pico
 projects. CMake is a system prerequisite and is not installed by
-`picodev install`.
+`picokit install`.
 
 After installing CMake, open a new terminal and verify the installation:
 
 ```text
 cmake --version
-python -m picodev doctor
+python -m picokit doctor
 ```
 
-The first command must report CMake 3.20 or newer, and `picodev doctor` should
+The first command must report CMake 3.20 or newer, and `picokit doctor` should
 no longer list `cmake` under `Missing tools`.
 
 ## Windows
@@ -28,11 +28,11 @@ Close PowerShell, open a new PowerShell window, and verify:
 
 ```powershell
 cmake --version
-python -m picodev doctor
+python -m picokit doctor
 ```
 
 The new window is important: a PowerShell process that was already open before
-the installation keeps its old `PATH` value. `picodev` also checks CMake's
+the installation keeps its old `PATH` value. `picokit` also checks CMake's
 standard `C:\Program Files\CMake\bin` location as a fallback.
 
 WinGet is provided through App Installer on current Windows 10 and Windows 11
@@ -58,7 +58,7 @@ Test-Path 'C:\Program Files\CMake\bin\cmake.exe'
 
 If the second command returns `True`, add `C:\Program Files\CMake\bin` to the
 user or system `PATH`, then open a new terminal. Do not add the path only to the
-current PowerShell session, because `picodev` must be able to find it in future
+current PowerShell session, because `picokit` must be able to find it in future
 terminals too.
 
 ## Ubuntu and Debian
@@ -67,7 +67,7 @@ terminals too.
 sudo apt update
 sudo apt install cmake
 cmake --version
-python -m picodev doctor
+python -m picokit doctor
 ```
 
 Ubuntu 22.04 LTS and newer provide a CMake version that satisfies the minimum
@@ -81,47 +81,47 @@ With [Homebrew](https://brew.sh/) installed:
 ```bash
 brew install cmake
 cmake --version
-python -m picodev doctor
+python -m picokit doctor
 ```
 
-## Continue with picodev
+## Continue with picokit
 
-Once `picodev doctor` finds CMake, create and build a project:
+Once `picokit doctor` finds CMake, create and build a project:
 
 ```text
-python -m picodev new blink
+python -m picokit new blink
 cd blink
-python -m picodev build
+python -m picokit build
 ```
 
-If a previous `picodev new` attempt left a partially created directory, remove
+If a previous `picokit new` attempt left a partially created directory, remove
 that directory or explicitly overwrite its template files:
 
 ```text
-python -m picodev new blink --force
+python -m picokit new blink --force
 ```
 
 If CMake previously failed with `No CMAKE_C_COMPILER could be found`, clear its
-incomplete cache before retrying with an updated `picodev` installation:
+incomplete cache before retrying with an updated `picokit` installation:
 
 ```text
-python -m picodev clean
-python -m picodev build
+python -m picokit clean
+python -m picokit build
 ```
 
-`picodev` passes its managed ARM GCC installation to the Pico SDK through
+`picokit` passes its managed ARM GCC installation to the Pico SDK through
 `PICO_TOOLCHAIN_PATH`; no separate ARM compiler installation is required.
 
-With `picodev 0.1.10`, set the variable manually in PowerShell before cleaning
+With `picokit 0.1.10`, set the variable manually in PowerShell before cleaning
 and rebuilding:
 
 ```powershell
-$env:PICO_TOOLCHAIN_PATH = "$env:USERPROFILE\.picodev\toolchains\arm-gcc-13.2.Rel1-windows-x64"
-python -m picodev clean
-python -m picodev build
+$env:PICO_TOOLCHAIN_PATH = "$env:USERPROFILE\.picokit\toolchains\arm-gcc-13.2.Rel1-windows-x64"
+python -m picokit clean
+python -m picokit build
 ```
 
-The configure command printed after upgrading `picodev` should contain a
+The configure command printed after upgrading `picokit` should contain a
 `-DPICO_TOOLCHAIN_PATH=...` argument. If it does not, the older package is still
 being executed.
 
