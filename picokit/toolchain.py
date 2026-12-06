@@ -91,12 +91,41 @@ PICO_SDK_ASSET = ToolchainAsset(
     sha256=None,  # GitHub generates tarballs dynamically
 )
 
-NINJA_WINDOWS_ASSET = ToolchainAsset(
-    platform="windows-x64",
-    name=f"ninja-win-{NINJA_VERSION}.zip",
-    url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-win.zip",
-    sha256="07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
-)
+# Ninja is a managed toolchain on every platform (not just Windows), so CMake
+# never has to fall back to a system "make" that may not be installed
+# (notably on a fresh macOS without Xcode Command Line Tools).
+NINJA_ASSETS: dict[str, ToolchainAsset] = {
+    "linux-x64": ToolchainAsset(
+        platform="linux-x64",
+        name=f"ninja-linux-{NINJA_VERSION}.zip",
+        url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-linux.zip",
+        sha256="5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
+    ),
+    "linux-arm64": ToolchainAsset(
+        platform="linux-arm64",
+        name=f"ninja-linux-aarch64-{NINJA_VERSION}.zip",
+        url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-linux-aarch64.zip",
+        sha256="fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc",
+    ),
+    "darwin-x64": ToolchainAsset(
+        platform="darwin-x64",
+        name=f"ninja-mac-{NINJA_VERSION}.zip",
+        url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-mac.zip",
+        sha256="c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b",
+    ),
+    "darwin-arm64": ToolchainAsset(
+        platform="darwin-arm64",
+        name=f"ninja-mac-{NINJA_VERSION}.zip",
+        url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-mac.zip",
+        sha256="c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b",
+    ),
+    "windows-x64": ToolchainAsset(
+        platform="windows-x64",
+        name=f"ninja-win-{NINJA_VERSION}.zip",
+        url=f"https://github.com/ninja-build/ninja/releases/download/v{NINJA_VERSION}/ninja-win.zip",
+        sha256="07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
+    ),
+}
 
 PICOTOOL_WINDOWS_ASSET = ToolchainAsset(
     platform="windows-x64",
@@ -134,6 +163,23 @@ def select_asset(platform_id: PlatformId | None = None) -> ToolchainAsset:
         ) from exc
 
 
+def select_ninja_asset(platform_id: PlatformId | None = None) -> ToolchainAsset:
+    """Select the managed Ninja asset for the current platform."""
+    platform_id = platform_id or current_platform()
+    try:
+        return NINJA_ASSETS[platform_id.key]
+    except KeyError as exc:
+        supported = ", ".join(sorted(NINJA_ASSETS))
+        raise PicokitError(
+            f"Unsupported platform for managed Ninja: {platform_id.key}. "
+            f"Supported: {supported}"
+        ) from exc
+
+
+def ninja_executable_name() -> str:
+    return "ninja.exe" if sys.platform.startswith("win") else "ninja"
+
+
 def gcc_install_path(asset: ToolchainAsset | None = None, home: Path | None = None) -> Path:
     """Get installation path for ARM GCC toolchain."""
     # Check if PICO_TOOLCHAIN_PATH environment variable is set
@@ -153,9 +199,10 @@ def pico_sdk_install_path(home: Path | None = None) -> Path:
     return toolchains_dir(home) / f"pico-sdk-{PICO_SDK_VERSION}"
 
 
-def ninja_install_path(home: Path | None = None) -> Path:
+def ninja_install_path(home: Path | None = None, platform_id: PlatformId | None = None) -> Path:
     """Get the installation path for the managed Ninja executable."""
-    return toolchains_dir(home) / f"ninja-{NINJA_VERSION}-windows-x64"
+    platform_id = platform_id or current_platform()
+    return toolchains_dir(home) / f"ninja-{NINJA_VERSION}-{platform_id.key}"
 
 
 def picotool_install_path(home: Path | None = None) -> Path:
@@ -173,7 +220,7 @@ def pico_sdk_archive_path(home: Path | None = None) -> Path:
 
 
 def ninja_archive_path(home: Path | None = None) -> Path:
-    return cache_dir(home) / NINJA_WINDOWS_ASSET.name
+    return cache_dir(home) / select_ninja_asset().name
 
 
 def picotool_archive_path(home: Path | None = None) -> Path:
@@ -199,7 +246,7 @@ def env_with_toolchain(
     # Add ARM GCC to PATH
     binary_dirs = [str(gcc_bin_dir(gcc_path))]
     managed_ninja = ninja_install_path()
-    if (managed_ninja / "ninja.exe").exists():
+    if (managed_ninja / ninja_executable_name()).exists():
         binary_dirs.append(str(managed_ninja))
     env["PATH"] = os.pathsep.join(binary_dirs) + os.pathsep + env.get("PATH", "")
     
@@ -230,7 +277,7 @@ def find_executable(name: str, gcc_path: Path | None = None) -> str | None:
 
 def find_ninja(home: Path | None = None) -> str | None:
     """Find managed Ninja first, then fall back to the system PATH."""
-    managed = ninja_install_path(home) / "ninja.exe"
+    managed = ninja_install_path(home) / ninja_executable_name()
     if managed.exists():
         return str(managed)
     return shutil.which("ninja")
@@ -277,9 +324,10 @@ def missing_toolchain_components(
     if not find_cmake():
         missing.append("cmake")
 
-    # CMake uses Ninja explicitly on Windows, avoiding a dependency on NMake
-    # and the Visual Studio developer environment.
-    if sys.platform.startswith("win") and not find_ninja():
+    # CMake always builds with the managed Ninja generator, so it never has
+    # to depend on a system "make" (frequently missing on a fresh macOS
+    # without Xcode Command Line Tools) or NMake/Visual Studio on Windows.
+    if not find_ninja():
         missing.append("ninja")
     
     return missing
@@ -405,29 +453,21 @@ def install_pico_sdk(home: Path | None = None, force: bool = False) -> Path:
 
 
 def install_ninja(home: Path | None = None, force: bool = False) -> Path:
-    """Install the managed Ninja executable used for Windows builds."""
+    """Install the managed Ninja executable used as the CMake generator."""
     home = home or picokit_home()
-    platform_id = current_platform()
-    if platform_id.key != NINJA_WINDOWS_ASSET.platform:
-        raise PicokitError(
-            f"Managed Ninja is not available for {platform_id.key}; install Ninja separately."
-        )
-
+    asset = select_ninja_asset()
     destination = ninja_install_path(home)
-    executable = destination / "ninja.exe"
+    executable = destination / ninja_executable_name()
     if executable.exists() and not force:
         return destination
 
-    archive = download_asset(
-        NINJA_WINDOWS_ASSET,
-        ninja_archive_path(home),
-        force=force,
-    )
+    archive = download_asset(asset, ninja_archive_path(home), force=force)
     print(f"Installing Ninja to {destination}...")
     _extract_zip(archive, destination, force=force)
+    _mark_executables(destination)
     if not executable.exists():
         raise PicokitError(
-            "Ninja installation completed but ninja.exe was not found. "
+            f"Ninja installation completed but {executable.name} was not found. "
             "Check the installation manually."
         )
     return destination
@@ -487,11 +527,11 @@ def _init_pico_sdk_submodules(sdk_path: Path) -> None:
 def install_toolchains(
     home: Path | None = None,
     force: bool = False,
-) -> tuple[Path, Path, Path | None, Path | None]:
-    """Install ARM GCC, Pico SDK, Ninja, and picotool."""
+) -> tuple[Path, Path, Path, Path | None]:
+    """Install ARM GCC, Pico SDK, Ninja, and (on Windows) picotool."""
     gcc_path = install_arm_gcc(home, force)
     sdk_path = install_pico_sdk(home, force)
-    ninja_path = install_ninja(home, force) if sys.platform.startswith("win") else None
+    ninja_path = install_ninja(home, force)
     picotool_path = install_picotool(home, force) if sys.platform.startswith("win") else None
     return gcc_path, sdk_path, ninja_path, picotool_path
 

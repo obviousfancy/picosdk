@@ -5,6 +5,17 @@ All notable changes to picokit will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-07-26
+
+### Changed
+- Ninja is now a managed toolchain component on **every** platform, not just
+  Windows. `picokit build` always configures CMake with `-G Ninja`, so builds
+  no longer depend on a system `make` being installed (a common gap on a
+  fresh macOS without Xcode Command Line Tools, or a minimal Linux install).
+- `picokit doctor`/`picokit install` report the managed Ninja path on all
+  platforms; `picotool` remains Windows-only (the Pico SDK builds it from
+  source via CMake on Linux/macOS).
+
 ## [0.2.0] - 2026-07-26
 
 ### Added

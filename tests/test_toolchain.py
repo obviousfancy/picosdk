@@ -7,7 +7,14 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from picokit.errors import PicokitError
-from picokit.toolchain import ToolchainAsset, download_asset, find_cmake
+from picokit.platforms import PlatformId
+from picokit.toolchain import (
+    NINJA_ASSETS,
+    ToolchainAsset,
+    download_asset,
+    find_cmake,
+    select_ninja_asset,
+)
 
 
 class DownloadAssetTests(unittest.TestCase):
@@ -64,6 +71,19 @@ class DownloadAssetTests(unittest.TestCase):
 
             self.assertFalse(destination.exists())
             self.assertFalse(destination.with_suffix(".bin.part").exists())
+
+
+class SelectNinjaAssetTests(unittest.TestCase):
+    def test_every_supported_platform_has_a_managed_ninja_asset(self) -> None:
+        for platform_key in ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"):
+            os_name, arch = platform_key.split("-")
+            with self.subTest(platform=platform_key):
+                asset = select_ninja_asset(PlatformId(os_name=os_name, arch=arch))
+                self.assertEqual(asset, NINJA_ASSETS[platform_key])
+
+    def test_unsupported_platform_raises(self) -> None:
+        with self.assertRaisesRegex(PicokitError, "Unsupported platform for managed Ninja"):
+            select_ninja_asset(PlatformId(os_name="linux", arch="risc-v"))
 
 
 class FindCMakeTests(unittest.TestCase):

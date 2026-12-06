@@ -179,7 +179,7 @@ def build_project(config_path: Path | None = None, dry_run: bool = False) -> Pat
         cmake,
         "-S", str(project_dir),
         "-B", str(build_dir),
-        *(["-G", "Ninja"] if sys.platform.startswith("win") else []),
+        "-G", "Ninja",
         f"-DPICO_SDK_PATH={sdk_path}",
         f"-DPICO_TOOLCHAIN_PATH={gcc_path}",
         f"-DPICO_BOARD={board_def}",
@@ -333,8 +333,7 @@ def doctor(strict: bool = False) -> int:
         print(f"  - ARM GCC: {find_executable('arm-none-eabi-gcc')}")
         print(f"  - Pico SDK: {pico_sdk_install_path()}")
         print(f"  - CMake: {find_cmake()}")
-        if sys.platform.startswith("win"):
-            print(f"  - Ninja: {find_ninja()}")
+        print(f"  - Ninja: {find_ninja()}")
         return 0
     
     print("Missing tools:")

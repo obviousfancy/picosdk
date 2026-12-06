@@ -298,7 +298,9 @@ int main() {
 
 - Python 3.9+
 - CMake 3.20 or newer (install separately)
-- Ninja on Windows (installed by `picokit install`)
+- Ninja (installed by `picokit install` on every platform, so builds never depend
+  on a system `make` — notably absent on a fresh macOS without Xcode Command Line
+  Tools)
 - picotool on Windows (installed by `picokit install`)
 - Git (optional, for submodule initialization)
 

@@ -148,8 +148,8 @@ def _doctor(args: argparse.Namespace) -> int:
     print(f"gcc-archive: {gcc_archive_path(asset)}")
     print(f"gcc-toolchain: {gcc_install_path(asset)}")
     print(f"pico-sdk-path: {pico_sdk_install_path()}")
+    print(f"ninja-path: {ninja_install_path()}")
     if platform_id.os_name == "windows":
-        print(f"ninja-path: {ninja_install_path()}")
         print(f"picotool-path: {picotool_install_path()}")
     print()
     return doctor(strict=args.strict)
